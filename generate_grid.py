@@ -1,21 +1,20 @@
+import glob
 import html
 import json
 import os
 import re
+import sys
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
 USERNAME = os.environ.get("GITHUB_REPOSITORY_OWNER", "kalilmacedodev")
-TOKEN = os.environ["GITHUB_TOKEN"]
+TOKEN = os.environ.get("GITHUB_TOKEN")
 
-COLORS = [
-    "#0d1117",  # 0 commits (preto GitHub dark)
-    "#0a2540",  # 1-2 commits (azul petróleo escuro)
-    "#0052cc",  # 3-5 commits (azul cobalto)
-    "#0099ff",  # 6-9 commits (azul vibrante)
-    "#00f0ff",  # 10+ commits (ciano neon)
-]
+if not TOKEN:
+    print("ERRO: GITHUB_TOKEN não encontrado no ambiente.")
+    sys.exit(1)
 
+COLORS = ["#0d1117", "#0a2540", "#0052cc", "#0099ff", "#00f0ff"]
 MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 
@@ -32,9 +31,7 @@ def get_color(count):
 
 
 def truncate_title(title, max_len=19):
-    if len(title) <= max_len:
-        return title
-    return title[: max_len - 1].rstrip("_") + "…"
+    return title if len(title) <= max_len else title[: max_len - 1].rstrip("_") + "…"
 
 
 def wrap_text(text, max_chars=31, max_lines=2):
@@ -63,27 +60,23 @@ start = now - timedelta(days=90)
 query = """
 query($userName:String!, $from:DateTime!,$to:DateTime!) {
   user(login: $userName) {
-    repositories(first: 30, privacy: PUBLIC, isFork: false, ownerAffiliations: OWNER, orderBy: {field: PUSHED_AT, direction: DESC}) {
+    repositories(first: 50, privacy: PUBLIC, isFork: false, ownerAffiliations: OWNER, orderBy: {field: PUSHED_AT, direction: DESC}) {
       nodes {
         name
         description
         url
         pushedAt
+        isPrivate
+        visibility
         stargazerCount
-        primaryLanguage {
-          name
-          color
-        }
+        primaryLanguage { name color }
       }
     }
     contributionsCollection(from: $from, to:$to) {
       contributionCalendar {
         totalContributions
         weeks {
-          contributionDays {
-            date
-            contributionCount
-          }
+          contributionDays { date contributionCount }
         }
       }
     }
@@ -103,33 +96,28 @@ payload = json.dumps({
 req = urllib.request.Request(
     "https://api.github.com/graphql",
     data=payload,
-    headers={
-        "Authorization": f"Bearer {TOKEN}",
-        "Content-Type": "application/json",
-    },
+    headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
 )
 
 with urllib.request.urlopen(req) as resp:
-    data = json.loads(resp.read().decode("utf-8"))["data"]["user"]
+    raw_resp = json.loads(resp.read().decode("utf-8"))
 
-# 1. Gerar Grade de Commits estilo GitHub (3 meses, zero padding, preto -> azul)
+if "errors" in raw_resp or not raw_resp.get("data", {}).get("user"):
+    print(f"ERRO GraphQL para '{USERNAME}':", json.dumps(raw_resp))
+    sys.exit(1)
+
+data = raw_resp["data"]["user"]
+
+# 1. Grade de Commits (3 meses)
 calendar = data["contributionsCollection"]["contributionCalendar"]
 weeks = calendar["weeks"]
 total_3m = calendar["totalContributions"]
 
-pixel_size = 18
-pad_left = 44
-pad_top = 46
-pad_right = 20
-pad_bottom = 36
+pixel_size, pad_left, pad_top, pad_right, pad_bottom = 18, 44, 46, 20, 36
+grid_w, grid_h = len(weeks) * pixel_size, 7 * pixel_size
+svg_w, svg_h = pad_left + grid_w + pad_right, pad_top + grid_h + pad_bottom
 
-grid_w = len(weeks) * pixel_size
-grid_h = 7 * pixel_size
-svg_w = pad_left + grid_w + pad_right
-svg_h = pad_top + grid_h + pad_bottom
-
-rects = []
-month_labels = []
+rects, month_labels = [], []
 last_month = None
 
 for col_idx, week in enumerate(weeks):
@@ -146,10 +134,9 @@ for col_idx, week in enumerate(weeks):
 
     for row_idx, day in enumerate(days):
         color = get_color(day["contributionCount"])
-        x = pad_left + col_idx * pixel_size
-        y = pad_top + row_idx * pixel_size
         rects.append(
-            f'<rect x="{x}" y="{y}" width="{pixel_size}" height="{pixel_size}" fill="{color}" />'
+            f'<rect x="{pad_left + col_idx * pixel_size}" y="{pad_top + row_idx * pixel_size}" '
+            f'width="{pixel_size}" height="{pixel_size}" fill="{color}" />'
         )
 
 day_labels = [
@@ -158,25 +145,17 @@ day_labels = [
     f'<text x="{pad_left - 8}" y="{pad_top + 5 * pixel_size + 13}" fill="#8b949e" font-family="monospace" font-size="11" text-anchor="end">Fri</text>',
 ]
 
-legend_y = pad_top + grid_h + 14
-legend_box = 11
-legend_gap = 3
+legend_y, legend_box, legend_gap = pad_top + grid_h + 14, 11, 3
 more_x = pad_left + grid_w
 boxes_start_x = more_x - 34 - (len(COLORS) * (legend_box + legend_gap))
-less_x = boxes_start_x - 6
-
 legend_items = [
-    f'<text x="{less_x}" y="{legend_y + 9}" fill="#8b949e" font-family="monospace" font-size="10" text-anchor="end">Less</text>'
+    f'<text x="{boxes_start_x - 6}" y="{legend_y + 9}" fill="#8b949e" font-family="monospace" font-size="10" text-anchor="end">Less</text>'
 ]
 for i, c in enumerate(COLORS):
     bx = boxes_start_x + i * (legend_box + legend_gap)
     stroke = ' stroke="#1e293b" stroke-width="1"' if i == 0 else ""
-    legend_items.append(
-        f'<rect x="{bx}" y="{legend_y}" width="{legend_box}" height="{legend_box}" fill="{c}"{stroke} />'
-    )
-legend_items.append(
-    f'<text x="{more_x}" y="{legend_y + 9}" fill="#8b949e" font-family="monospace" font-size="10" text-anchor="end">More</text>'
-)
+    legend_items.append(f'<rect x="{bx}" y="{legend_y}" width="{legend_box}" height="{legend_box}" fill="{c}"{stroke} />')
+legend_items.append(f'<text x="{more_x}" y="{legend_y + 9}" fill="#8b949e" font-family="monospace" font-size="10" text-anchor="end">More</text>')
 
 commits_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w}" height="{svg_h}" viewBox="0 0 {svg_w} {svg_h}" shape-rendering="crispEdges">
   <rect x="0" y="0" width="{svg_w}" height="{svg_h}" fill="#0b1221" stroke="#1e293b" stroke-width="2" />
@@ -191,13 +170,19 @@ commits_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="{svg_w}" height
 with open("commits-3m.svg", "w", encoding="utf-8") as f:
     f.write(commits_svg)
 
-# 2. Filtrar e Ordenar 6 Projetos: Estrelas DESC -> Mais Recentes (pushedAt) DESC
-all_repos = [
+# 2. Filtrar ESTRITAMENTE repositórios públicos (exclui privados, internos e o próprio repo de perfil)
+public_repos = [
     r for r in data["repositories"]["nodes"]
-    if r["name"].lower() != USERNAME.lower()
+    if not r.get("isPrivate", True)
+    and r.get("visibility") == "PUBLIC"
+    and r["name"].lower() != USERNAME.lower()
 ]
-all_repos.sort(key=lambda r: (r["stargazerCount"], r["pushedAt"] or ""), reverse=True)
-top_repos = all_repos[:6]
+public_repos.sort(key=lambda r: (r["stargazerCount"], r["pushedAt"] or ""), reverse=True)
+top_repos = public_repos[:6]
+
+# Remove arquivos repo-*.svg antigos antes de gerar os novos
+for old_svg in glob.glob("repo-*.svg"):
+    os.remove(old_svg)
 
 ts = int(now.timestamp())
 repo_links_md = []
@@ -210,9 +195,10 @@ for idx, repo in enumerate(top_repos):
     lang_color = repo["primaryLanguage"]["color"] if repo["primaryLanguage"] else "#00aaff"
     desc_lines = [html.escape(line) for line in wrap_text(repo["description"])]
 
-    desc_svg = ""
-    for line_idx, line in enumerate(desc_lines):
-        desc_svg += f'<text x="14" y="{52 + line_idx * 17}" fill="#94a3b8" font-family="monospace" font-size="11.5">{line}</text>'
+    desc_svg = "".join(
+        f'<text x="14" y="{52 + i * 17}" fill="#94a3b8" font-family="monospace" font-size="11.5">{line}</text>'
+        for i, line in enumerate(desc_lines)
+    )
 
     card_svg = f'''<svg xmlns="http://www.w3.org/2000/svg" width="260" height="120" viewBox="0 0 260 120" shape-rendering="crispEdges">
   <rect x="0" y="0" width="260" height="120" fill="#0b1221" stroke="#1e293b" stroke-width="2" />
@@ -228,38 +214,27 @@ for idx, repo in enumerate(top_repos):
     with open(filename, "w", encoding="utf-8") as f:
         f.write(card_svg)
 
-    repo_links_md.append(
-        f'<a href="{repo["url"]}"><img src="./{filename}?v={ts}" alt="{html.escape(raw_name)}" /></a>'
-    )
+    repo_links_md.append(f'<a href="{repo["url"]}"><img src="./{filename}?v={ts}" alt="{html.escape(raw_name)}" /></a>')
 
-# 3. Atualizar README.md em 2 linhas de 3 projetos (3x2)
+# 3. Atualizar README.md
 row_1 = "\n  ".join(repo_links_md[:3])
 row_2 = "\n  ".join(repo_links_md[3:6])
-
-rows_html = f'<p align="left">\n  {row_1}\n</p>'
-if row_2:
-    rows_html += f'\n<p align="left">\n  {row_2}\n</p>'
-
+rows_html = f'<p align="left">\n  {row_1}\n</p>' + (f'\n<p align="left">\n  {row_2}\n</p>' if row_2 else "")
 new_block = f"<!-- TOP_REPOS_START -->\n{rows_html}\n<!-- TOP_REPOS_END -->"
 
-with open("README.md", "r", encoding="utf-8") as f:
-    readme = f.read()
+readme = ""
+if os.path.exists("README.md"):
+    with open("README.md", "r", encoding="utf-8") as f:
+        readme = f.read()
 
 if "<!-- TOP_REPOS_START -->" in readme and "<!-- TOP_REPOS_END -->" in readme:
-    updated_readme = re.sub(
-        r"<!-- TOP_REPOS_START -->.*?<!-- TOP_REPOS_END -->",
-        new_block,
-        readme,
-        flags=re.DOTALL,
-    )
+    updated_readme = re.sub(r"<!-- TOP_REPOS_START -->.*?<!-- TOP_REPOS_END -->", new_block, readme, flags=re.DOTALL)
 else:
     updated_readme = f"### 📌 Projetos Populares\n\n{new_block}\n\n---\n\n{readme}"
 
-updated_readme = re.sub(
-    r'(\./commits-3m\.svg)(\?v=\d+)?',
-    rf'\1?v={ts}',
-    updated_readme,
-)
+updated_readme = re.sub(r'(\./commits-3m\.svg)(\?v=\d+)?', rf'\1?v={ts}', updated_readme)
 
 with open("README.md", "w", encoding="utf-8") as f:
     f.write(updated_readme)
+
+print(f"Atualizado com {len(top_repos)} repositórios públicos.")
