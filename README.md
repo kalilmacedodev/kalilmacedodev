@@ -2,12 +2,12 @@
 
 <!-- TOP_REPOS_START -->
 <p align="left">
-  <a href="https://github.com/kalilmacedodev/ps4-pkg-streamer"><img src="./repo-0.svg?v=1797757726" alt="ps4-pkg-streamer" /></a>
-  <a href="https://github.com/kalilmacedodev/skill_biblia_ixc"><img src="./repo-1.svg?v=1797757726" alt="skill_biblia_ixc" /></a>
-  <a href="https://github.com/kalilmacedodev/the-llm-bible"><img src="./repo-2.svg?v=1797757726" alt="the-llm-bible" /></a>
+  <a href="https://github.com/kalilmacedodev/ps4-pkg-streamer"><img src="./repo-0.svg?v=1797848163" alt="ps4-pkg-streamer" /></a>
+  <a href="https://github.com/kalilmacedodev/skill_biblia_ixc"><img src="./repo-1.svg?v=1797848163" alt="skill_biblia_ixc" /></a>
+  <a href="https://github.com/kalilmacedodev/the-llm-bible"><img src="./repo-2.svg?v=1797848163" alt="the-llm-bible" /></a>
 </p>
 <p align="left">
-  <a href="https://github.com/kalilmacedodev/adriano_cobuccio"><img src="./repo-3.svg?v=1797757726" alt="adriano_cobuccio" /></a>
+  <a href="https://github.com/kalilmacedodev/adriano_cobuccio"><img src="./repo-3.svg?v=1797848163" alt="adriano_cobuccio" /></a>
 </p>
 <!-- TOP_REPOS_END -->
 
@@ -24,5 +24,5 @@ I believe Artificial Intelligence should be a means, not an end. Its true purpos
 ### 📊 Activity (Last 3 Months)
 
 <p align="left">
-  <img src="./commits-3m.svg?v=1797757726" alt="Commits dos últimos 3 meses" />
+  <img src="./commits-3m.svg?v=1797848163" alt="Commits dos últimos 3 meses" />
 </p>
